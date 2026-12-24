@@ -47,6 +47,13 @@
   #toast.show { opacity:1; }
   #fs { position:fixed; right:14px; bottom:14px; z-index:5; opacity:0; transition:opacity .8s; }
   #fs.on { opacity:1; }
+  #panel { position:fixed; right:14px; top:14px; z-index:5; font-size:12px; line-height:1.75; color:var(--dim); text-align:left;
+    background:rgba(10,16,32,.45); border:1px solid var(--line); border-radius:10px; padding:8px 12px; backdrop-filter:blur(6px);
+    opacity:0; transition:opacity .8s; pointer-events:none; min-width:210px; }
+  #panel.on { opacity:1; }
+  #panel b { color:var(--fg); font-weight:500; }
+  #panel .ok { color:#7ef0d0; }
+  #panel .bad { color:#ff9ad5; }
   @media (max-width:640px){ #hud{font-size:11px} .chip{padding:4px 8px} #start .how{font-size:.85rem} }
 </style>
 </head>
@@ -70,9 +77,10 @@
   <span class="chip"><span class="dot" id="k10Dot"></span>K10 <span id="k10Txt">未连接</span> <button id="k10Btn">连接</button></span>
   <span class="chip">和弦 <span id="chordTxt">—</span></span>
   <span class="chip">泡泡 <span id="bubTxt">0</span></span>
-  <span class="chip">吹气：点按 / 空格 · build 2</span>
+  <span class="chip">吹气：点按 / 空格 · build 3</span>
 </div>
 <div id="fs" class="chip"><button id="fsBtn">全屏 F</button></div>
+<div id="panel"></div>
 <div id="toast"></div>
 
 <script>
@@ -97,7 +105,8 @@ const S = {
   lastNoteAt: 0, noteCount: 0, secMark: 0,
   lastBlowAt: -9999, blowGlow: 0,
   spaceHeld: false, mouseHeld: false,
-  mic: { on: false, level: 0, ratio: 0, belowSince: -1, lastBlowAt: -9999, th: 0.40 },
+  mic: { on: false, level: 0, ratio: 0, belowSince: -1, lastBlowAt: -9999, th: 0.32 },
+  blowLog: [],                                                   // last 3 blows: {src, s} for the status panel
   k10: { connected: false, port: null, count: -1, humi: null, lastAt: 0 },
   bgG: null, grainPat: null,
 };
@@ -337,9 +346,10 @@ class Bubble {
   }
 }
 
-function blow(strength = 1) {
+function blow(strength = 1, src = '?') {
   if (!S.started || !S.W) return;
   const now = performance.now(); S.lastBlowAt = now; S.blowGlow = 1;
+  S.blowLog.unshift({ src, s: strength }); if (S.blowLog.length > 3) S.blowLog.length = 3;
   if (A.ctx) A.breath(A.ctx, A.sfxBus, strength, A.ctx.currentTime);
   const n = 1 + Math.floor(strength * 1.6 + Math.random() * 0.7);   // 1–3 bubbles, more when stronger
   for (let i = 0; i < n; i++) {
@@ -442,7 +452,7 @@ function setup() {
   cnv = createCanvas(windowWidth, windowHeight); S.W = width; S.H = height; resizeScale();
   colorMode(RGB, 255, 255, 255, 255); frameRate(60);
   makeBg(); makeGrain();
-  cnv.canvas.addEventListener('pointerdown', () => { if (!S.started) return; blow(0.9); S.mouseHeld = true; });
+  cnv.canvas.addEventListener('pointerdown', () => { if (!S.started) return; blow(0.9, '鼠标'); S.mouseHeld = true; });
   window.addEventListener('pointerup', () => S.mouseHeld = false);
   window.__bm.ready = true;
   if (S.started) starterBubbles();                   // "开始" was clicked before p5 finished loading
@@ -581,7 +591,7 @@ function drawOrigin(dt) {
 }
 
 // ============================================================ inputs
-function heldBlow(now) { if ((S.spaceHeld || S.mouseHeld) && now - S.lastBlowAt > 330) blow(0.75); }
+function heldBlow(now) { if ((S.spaceHeld || S.mouseHeld) && now - S.lastBlowAt > 330) blow(0.75, '按住'); }
 
 async function initMic() {
   try {
@@ -601,7 +611,7 @@ function updateMic(now) {
   const TH = S.mic.th;
   if (S.mic.level < TH - 0.08) { if (S.mic.belowSince < 0) S.mic.belowSince = now; }
   else if (S.mic.level > TH && S.mic.belowSince > 0 && now - S.mic.belowSince > 150 && now - S.mic.lastBlowAt > 500) {
-    blow(clamp(0.6 + (S.mic.level - TH) * 2.0, 0.6, 1.4)); S.mic.lastBlowAt = now; S.mic.belowSince = -1;
+    blow(clamp(0.6 + (S.mic.level - TH) * 2.0, 0.6, 1.4), '麦克风'); S.mic.lastBlowAt = now; S.mic.belowSince = -1;
   }
 }
 
@@ -612,8 +622,8 @@ async function connectK10() {
     const port = await navigator.serial.requestPort();
     await port.open({ baudRate: 115200 });
     S.k10.port = port; S.k10.connected = true; S.k10.count = -1; S.k10.humi = null;
-    toast('K10 已连接'); readLoop(port);
-  } catch (e) { if (e.name !== 'NotFoundError') toast('K10 连接失败：' + e.message); }
+    toast('K10 已连接（串口已打开）— 对着传感器吹一口气试试', 3500); readLoop(port);
+  } catch (e) { if (e.name !== 'NotFoundError') toast('K10 连接失败：' + (e.message || e.name) + (e.name === 'InvalidStateError' ? '（串口被别的程序占用，比如 mpremote）' : ''), 5000); }
 }
 async function readLoop(port) {
   const dec = new TextDecoder(); let buf = '';
@@ -634,7 +644,7 @@ function handleK10Line(line) {
   let m; try { m = JSON.parse(line); } catch (e) { return; }
   S.k10.lastAt = performance.now(); if (typeof m.h === 'number') S.k10.humi = m.h;
   const c = m.c | 0;
-  if (S.k10.count >= 0 && c > S.k10.count) { const n = Math.min(3, c - S.k10.count); for (let k = 0; k < n; k++) blow(clamp(m.s || 1, 0.5, 1.5)); }
+  if (S.k10.count >= 0 && c > S.k10.count) { const n = Math.min(3, c - S.k10.count); for (let k = 0; k < n; k++) blow(clamp(m.s || 1, 0.5, 1.5), 'K10'); }
   S.k10.count = c;                                   // board rebooted → counter restarts, nothing fires
 }
 
@@ -672,8 +682,9 @@ async function initGestures() {
     G.video.srcObject = G.stream; await G.video.play();
     G.ready = true; $('gestTxt').textContent = '手势开'; toast('手势已开启：挥手推泡泡，手掌停住当墙', 3500);
   } catch (e) {
-    G.err = String(e && e.message || e); console.error('gesture init failed', e);
-    $('gestTxt').textContent = '不可用'; toast('手势识别不可用（' + (e.name || '错误') + '）— 可以用鼠标 / 空格 / K10 继续玩', 4500);
+    G.err = String(e && e.message || e); G.errShort = { NotAllowedError: '摄像头权限被拒绝', PermissionDeniedError: '摄像头权限被拒绝', NotFoundError: '没有找到摄像头', NotReadableError: '摄像头被其他程序占用', OverconstrainedError: '摄像头不支持请求的分辨率' }[e.name] || ('加载失败：' + (e.name || '未知'));
+    console.error('gesture init failed', e);
+    $('gestTxt').textContent = G.errShort; toast('手势识别不可用 — ' + G.errShort + '。可以用鼠标 / 空格 / K10 继续玩', 5000);
   }
   G.loading = false;
 }
@@ -727,12 +738,15 @@ function gustForce(tr, dt) {
 }
 function drawCamera() {
   if (!G.ready || !G.cam || !G.video || G.video.readyState < 2) return;
-  const c = drawingContext; c.save(); c.globalAlpha = 0.42;
-  try { c.filter = 'saturate(0.35) brightness(0.6) contrast(1.05)'; } catch (e) { /* older browser: no filter */ }
+  const c = drawingContext; c.save(); c.globalAlpha = 0.88;
+  try { c.filter = 'saturate(0.6) brightness(0.92) contrast(1.06)'; } catch (e) { /* older browser: no filter */ }
   c.translate(S.W, 0); c.scale(-1, 1);
   c.drawImage(G.video, G.cam.ox, G.cam.oy, G.cam.dw, G.cam.dh);
   c.restore();
-  c.save(); c.globalAlpha = 0.45; image(S.bgG, 0, 0); c.restore();       // keep the room dark and moody
+  c.save();                                                                 // cool tint + darker floor so the HUD stays readable
+  c.fillStyle = 'rgba(8,16,40,0.22)'; c.fillRect(0, 0, S.W, S.H);
+  const g = c.createLinearGradient(0, S.H * 0.6, 0, S.H); g.addColorStop(0, 'rgba(6,10,22,0)'); g.addColorStop(1, 'rgba(6,10,22,0.55)');
+  c.fillStyle = g; c.fillRect(0, 0, S.W, S.H); c.restore();
 }
 function drawHands(now) {
   if (!G.ready) return;
@@ -780,25 +794,36 @@ function updateHud() {
   $('gestDot').className = 'dot' + (G.ready ? ' on' : '');
   if (G.ready) $('gestTxt').textContent = G.hands.length ? G.hands.length + ' 只手' : '开';
   $('bubTxt').textContent = S.bubbles.length;
+  // status panel (top right) — tells the performer exactly what is and isn't working
+  const g = G, k = S.k10, m = S.mic;
+  let gestLine;
+  if (g.ready) gestLine = `<span class="ok">开</span> · ${g.hands.length} 只手 · ${Math.round(g.detMs)} ms`;
+  else if (g.loading) gestLine = '模型加载中…（首次 10–20 秒）';
+  else if (g.err) gestLine = `<span class="bad">${g.errShort || '不可用'}</span>`;
+  else gestLine = '未开启';
+  const micLine = m.on ? `<span class="ok">开</span> · 电平 ${(m.level * 100).toFixed(0)}%${m.on && m.level * 100 > m.th * 100 ? ' · 吹！' : ''}` : `<span class="bad">关</span>（没有权限或没有麦克风）`;
+  const k10Line = k.connected ? `<span class="ok">已连接</span> · ${k.humi != null ? '湿度 ' + k.humi.toFixed(1) + '% · 吹气 x' + k.count : '等待数据…'}` : `<span class="bad">未连接</span>（左下角 K10 → 连接 → 选 COM 口）`;
+  const log = S.blowLog.map(e => `${e.src} ${e.s.toFixed(1)}`).join(' · ') || '—';
+  $('panel').innerHTML = `<div>摄像头 <b>${gestLine}</b></div><div>麦克风 <b>${micLine}</b></div><div>K10 <b>${k10Line}</b></div><div>最近吹气 <b>${log}</b></div>`;
 }
 function toggleFS() { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.(); }
 
 async function start(withMic = true) {
   if (S.started) return; S.started = true;
-  $('start').classList.add('hide'); $('hud').classList.add('on'); $('fs').classList.add('on');
+  $('start').classList.add('hide'); $('hud').classList.add('on'); $('fs').classList.add('on'); $('panel').classList.add('on');
   try { A.init(); } catch (e) { console.error('audio init failed', e); toast('音频初始化失败：' + e.message); }
   if (window.__bm.ready) starterBubbles();
   toast('吹一口气 · 或点按 / 空格', 3200);
   initGestures();                                    // camera + hand tracking (async; never blocks the scene)
   if (withMic) await initMic();                      // last: a pending permission prompt must not hold up the scene
 }
-function starterBubbles() { for (let i = 0; i < 3; i++) setTimeout(() => blow(0.6), 200 + i * 220); }
+function starterBubbles() { for (let i = 0; i < 3; i++) setTimeout(() => blow(0.6, '开场'), 200 + i * 220); }
 
 $('go').addEventListener('click', () => start(true));
 $('k10Btn').addEventListener('click', connectK10);
 $('fsBtn').addEventListener('click', toggleFS);
 window.addEventListener('keydown', e => {
-  if (e.code === 'Space') { e.preventDefault(); if (!S.started) return; if (!e.repeat) { blow(1.0); S.spaceHeld = true; } }
+  if (e.code === 'Space') { e.preventDefault(); if (!S.started) return; if (!e.repeat) { blow(1.0, '空格'); S.spaceHeld = true; } }
   else if (e.key === 'f' || e.key === 'F') toggleFS();
 });
 window.addEventListener('keyup', e => { if (e.code === 'Space') S.spaceHeld = false; });
