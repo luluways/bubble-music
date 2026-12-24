@@ -2,25 +2,702 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#070a16">
 <title>虹彩呼吸 · Iridescent Breath</title>
+<script>p5.disableFriendlyErrors = true;</script>
+<script src="https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js"></script>
 <style>
-  html, body { margin: 0; height: 100%; background: #070a16; color: #dfe6ff;
-    font-family: "Noto Serif SC", "Songti SC", "STSong", serif; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; }
-  h1 { font-weight: 400; letter-spacing: .4em; margin-left: .4em; font-size: clamp(1.6rem, 4vw, 2.6rem); }
-  p { opacity: .55; font-size: .9rem; letter-spacing: .1em; }
-  .ring { width: 72px; height: 72px; border-radius: 50%;
-    background: conic-gradient(from 0deg, #7ef0d0, #7fb8ff, #c48cff, #ff9ad5, #ffd49a, #7ef0d0);
-    -webkit-mask: radial-gradient(circle, transparent 56%, #000 60%);
-            mask: radial-gradient(circle, transparent 56%, #000 60%);
-    animation: spin 6s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
+  :root { --fg:#dfe6ff; --dim:rgba(223,230,255,.62); --line:rgba(255,255,255,.12); --bg:#070a16; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); overflow:hidden;
+    font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif; }
+  canvas { display:block; touch-action:none; }
+  .serif { font-family:"Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun",serif; }
+  #start { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+    background: radial-gradient(120% 90% at 50% 110%, rgba(40,70,140,.38), transparent 60%),
+                radial-gradient(80% 60% at 20% -10%, rgba(120,60,160,.25), transparent 60%), var(--bg);
+    z-index:10; text-align:center; padding:24px; transition:opacity .9s ease; }
+  #start.hide { opacity:0; pointer-events:none; }
+  .ring { width:86px; height:86px; border-radius:50%;
+    background:conic-gradient(from 0deg,#7ef0d0,#7fb8ff,#c48cff,#ff9ad5,#ffd49a,#7ef0d0);
+    -webkit-mask:radial-gradient(circle, transparent 54%, #000 58%); mask:radial-gradient(circle, transparent 54%, #000 58%);
+    animation:spin 9s linear infinite; filter:drop-shadow(0 0 18px rgba(127,184,255,.45)); }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  #start h1 { font-weight:400; letter-spacing:.45em; margin:0 0 0 .45em; font-size:clamp(1.8rem,5vw,3rem); }
+  #start .sub { color:var(--dim); letter-spacing:.2em; font-size:.85rem; }
+  #start .how { color:var(--dim); font-size:.92rem; line-height:1.95; margin-top:4px; }
+  #start .how b { color:var(--fg); font-weight:500; }
+  #go { margin-top:14px; padding:14px 46px; font-size:1.05rem; letter-spacing:.4em; text-indent:.4em; color:var(--fg); cursor:pointer;
+    background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.22); border-radius:999px; transition:all .25s; font-family:inherit; }
+  #go:hover { background:rgba(127,184,255,.12); border-color:rgba(127,184,255,.6); box-shadow:0 0 30px rgba(127,184,255,.25); }
+  #start .note { color:rgba(223,230,255,.4); font-size:.75rem; margin-top:6px; }
+  #hud { position:fixed; left:14px; bottom:14px; display:flex; gap:6px; align-items:center; flex-wrap:wrap; z-index:5;
+    font-size:12px; color:var(--dim); opacity:0; transition:opacity .8s; pointer-events:none; }
+  #hud.on { opacity:1; pointer-events:auto; }
+  .chip { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:999px; border:1px solid var(--line);
+    background:rgba(10,16,32,.38); backdrop-filter:blur(6px); white-space:nowrap; }
+  .chip button { all:unset; cursor:pointer; color:var(--fg); padding:0 2px; }
+  .chip button:hover { color:#fff; text-decoration:underline; }
+  .bar { width:54px; height:4px; border-radius:2px; background:rgba(255,255,255,.1); overflow:hidden; }
+  .bar i { display:block; height:100%; width:0%; background:linear-gradient(90deg,#7ef0d0,#7fb8ff); transition:width .08s linear; }
+  .dot { width:6px; height:6px; border-radius:50%; background:#555; flex:none; }
+  .dot.on { background:#7ef0d0; box-shadow:0 0 8px #7ef0d0; }
+  #toast { position:fixed; top:22px; left:50%; transform:translateX(-50%); padding:8px 16px; border-radius:999px; font-size:13px;
+    background:rgba(10,16,32,.6); border:1px solid var(--line); color:var(--fg); opacity:0; transition:opacity .4s; pointer-events:none; z-index:6; backdrop-filter:blur(6px); white-space:nowrap; }
+  #toast.show { opacity:1; }
+  #fs { position:fixed; right:14px; bottom:14px; z-index:5; opacity:0; transition:opacity .8s; }
+  #fs.on { opacity:1; }
+  @media (max-width:640px){ #hud{font-size:11px} .chip{padding:4px 8px} #start .how{font-size:.85rem} }
 </style>
 </head>
 <body>
+<div id="start">
   <div class="ring"></div>
-  <h1>虹彩呼吸</h1>
-  <p>泡泡正在吹制中 · build 0</p>
+  <h1 class="serif">虹彩呼吸</h1>
+  <div class="sub">IRIDESCENT BREATH · 吹气生成的泡泡乐团</div>
+  <div class="how">
+    <b>吹一口气</b>（对着麦克风，或点按 / 空格）→ 升起泡泡<br>
+    泡泡<b>彼此相撞</b>、<b>撞到边界</b>，就会落下音符；越用力越响<br>
+    网页自己在演奏和弦与伴奏，你只需改变泡泡的去向
+  </div>
+  <button id="go">开 始</button>
+  <div class="note">点击开始会请求麦克风权限（用于检测吹气）· 没有麦克风也能用鼠标和空格</div>
+</div>
+<div id="hud">
+  <span class="chip"><span class="dot" id="micDot"></span>麦克风 <span class="bar"><i id="micBar"></i></span></span>
+  <span class="chip"><span class="dot" id="k10Dot"></span>K10 <span id="k10Txt">未连接</span> <button id="k10Btn">连接</button></span>
+  <span class="chip">和弦 <span id="chordTxt">—</span></span>
+  <span class="chip">泡泡 <span id="bubTxt">0</span></span>
+  <span class="chip">吹气：点按 / 空格 · build 1</span>
+</div>
+<div id="fs" class="chip"><button id="fsBtn">全屏 F</button></div>
+<div id="toast"></div>
+
+<script>
+(() => {
+'use strict';
+// ============================================================ utils
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
+const easeOutBack = t => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
+const PC_HUE = { 2: 168, 4: 196, 6: 224, 9: 268, 11: 318 };   // D E F# A B → mint, cyan, blue, violet, magenta
+const FLOW_K = 140;                                          // flow-field gain (px/s² per unit curl) — tuned so bubbles wander ~40–90 px/s
+const $ = id => document.getElementById(id);
+
+// ============================================================ state
+const S = {
+  started: false, W: 0, H: 0, SC: 1, pd: 1, lastT: 0, hudAt: 0,
+  bubbles: [], ripples: [], streaks: [], obstacles: [],   // obstacles: hand blockers (gesture step)
+  chordName: '—',
+  lastNoteAt: 0, noteCount: 0, secMark: 0,
+  lastBlowAt: -9999, blowGlow: 0,
+  spaceHeld: false, mouseHeld: false,
+  mic: { on: false, level: 0, ratio: 0, belowSince: -1, lastBlowAt: -9999, th: 0.40 },
+  k10: { connected: false, port: null, count: -1, humi: null, lastAt: 0 },
+  bgG: null, grainPat: null,
+};
+
+// ============================================================ audio engine (all synthesized)
+const A = {
+  ctx: null, master: null, comp: null, rev: null, musicBus: null, sfxBus: null, padLP: null,
+  bpm: 72, nextBeat: 0, beat: 0, chord: null, timer: null,
+  ksCache: new Map(), _noise: null, _noiseCtx: null,
+  micStream: null, micAn: null, micFreq: null,
+  CHORDS: {
+    'D':    { notes: [50, 57, 62, 66], bass: 38 },
+    'Bm7':  { notes: [47, 54, 57, 62], bass: 35 },
+    'G':    { notes: [43, 50, 55, 59], bass: 31 },
+    'A':    { notes: [45, 52, 57, 61], bass: 33 },
+    'Em7':  { notes: [40, 55, 59, 62], bass: 28 },
+    'F#m7': { notes: [42, 57, 61, 64], bass: 30 },
+  },
+  NEXT: {
+    'D': [['Bm7', 3], ['G', 3], ['A', 2], ['Em7', 1]],
+    'Bm7': [['G', 3], ['Em7', 2], ['A', 2], ['D', 1]],
+    'G': [['A', 3], ['D', 2], ['Em7', 2], ['Bm7', 1]],
+    'A': [['D', 3], ['Bm7', 2], ['F#m7', 1]],
+    'Em7': [['A', 3], ['G', 1], ['D', 1]],
+    'F#m7': [['G', 2], ['Bm7', 2], ['A', 1]],
+  },
+  PENTA: [2, 4, 6, 9, 11],
+
+  init() {
+    if (this.ctx) return;
+    const ctx = this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    this.buildGraph(ctx);
+    ctx.resume();
+    this.nextBeat = ctx.currentTime + 0.35; this.beat = 0;
+    this.timer = setInterval(() => this.schedule(), 40);
+  },
+  buildGraph(ctx) {
+    const master = ctx.createGain(); master.gain.value = 0.9;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.knee.value = 12; comp.ratio.value = 3; comp.attack.value = 0.004; comp.release.value = 0.22;
+    master.connect(comp); comp.connect(ctx.destination);
+    const rev = ctx.createConvolver(); rev.buffer = this.makeIR(ctx, 2.8);
+    const revGain = ctx.createGain(); revGain.gain.value = 0.55; rev.connect(revGain); revGain.connect(master);
+    const musicBus = ctx.createGain(); musicBus.gain.value = 0.8; musicBus.connect(master);
+    const musicSend = ctx.createGain(); musicSend.gain.value = 0.9; musicBus.connect(musicSend); musicSend.connect(rev);
+    const sfxBus = ctx.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(master);
+    const sfxSend = ctx.createGain(); sfxSend.gain.value = 0.8; sfxBus.connect(sfxSend); sfxSend.connect(rev);
+    const padLP = ctx.createBiquadFilter(); padLP.type = 'lowpass'; padLP.frequency.value = 900; padLP.Q.value = 0.5; padLP.connect(musicBus);
+    this.master = master; this.comp = comp; this.rev = rev; this.musicBus = musicBus; this.sfxBus = sfxBus; this.padLP = padLP;
+  },
+  makeIR(ctx, sec) {
+    const sr = ctx.sampleRate, n = Math.floor(sr * sec), b = ctx.createBuffer(2, n, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = b.getChannelData(ch); let v = 0;
+      for (let i = 0; i < n; i++) { const t = i / n; const env = Math.pow(1 - t, 2.6) * Math.exp(-t * 3); const w = Math.random() * 2 - 1; v = v * 0.72 + w * 0.28; d[i] = v * env; }
+    }
+    return b;
+  },
+  noiseFor(ctx) {
+    if (this._noiseCtx !== ctx) {
+      const sr = ctx.sampleRate, n = sr, b = ctx.createBuffer(1, n, sr), d = b.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      this._noise = b; this._noiseCtx = ctx;
+    }
+    return this._noise;
+  },
+
+  // ---- instruments: every one takes (ctx, dest, ...) so they can be rendered offline for testing
+  pad(ctx, dest, lp, notes, t, dur) {
+    notes.forEach((m, i) => {
+      const f = midiHz(m);
+      [-6, 6].forEach(cents => {
+        const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f; o.detune.value = cents + rnd(-2, 2);
+        const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.036, t + 1.6);
+        g.gain.setValueAtTime(0.036, t + dur - 0.2); g.gain.setTargetAtTime(0, t + dur - 0.2, 0.9);
+        o.connect(g); g.connect(lp); o.start(t); o.stop(t + dur + 4);
+      });
+      if (i === 0) {
+        const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f / 2;
+        const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + 1.5); g.gain.setTargetAtTime(0, t + dur - 0.3, 0.8);
+        o.connect(g); g.connect(lp); o.start(t); o.stop(t + dur + 4);
+      }
+    });
+  },
+  bass(ctx, dest, m, vel, t) {
+    const f = midiHz(m);
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+    const o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = f;
+    const g2 = ctx.createGain(); g2.gain.value = 0.35;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 240;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.32 * vel, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 1.8);
+    o.connect(g); o2.connect(g2); g2.connect(g); g.connect(lp); lp.connect(dest);
+    o.start(t); o2.start(t); o.stop(t + 1.9); o2.stop(t + 1.9);
+  },
+  epiano(ctx, dest, m, vel, t, pan = 0) {           // FM electric piano for the arpeggio
+    const f = midiHz(m);
+    const c = ctx.createOscillator(); c.type = 'sine'; c.frequency.value = f;
+    const mod = ctx.createOscillator(); mod.type = 'sine'; mod.frequency.value = f * 2;
+    const mg = ctx.createGain(); mg.gain.setValueAtTime(f * 2.2, t); mg.gain.exponentialRampToValueAtTime(f * 0.02, t + 0.45);
+    mod.connect(mg); mg.connect(c.frequency);
+    const g = ctx.createGain(); const peak = 0.16 * vel;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0015, t + 1.5);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800 + 2500 * vel;
+    const p = ctx.createStereoPanner(); p.pan.value = pan;
+    c.connect(g); g.connect(lp); lp.connect(p); p.connect(dest);
+    c.start(t); mod.start(t); c.stop(t + 1.6); mod.stop(t + 1.6);
+  },
+  blip(ctx, dest, m, vel, t, pan = 0) {             // bubble ↔ bubble: water-drop FM
+    const f = midiHz(m);
+    const c = ctx.createOscillator(); c.type = 'sine'; c.frequency.setValueAtTime(f * 0.72, t); c.frequency.exponentialRampToValueAtTime(f, t + 0.04);
+    const mod = ctx.createOscillator(); mod.type = 'sine'; mod.frequency.value = f * 2.01;
+    const mg = ctx.createGain(); mg.gain.setValueAtTime(f * 3.5, t); mg.gain.exponentialRampToValueAtTime(f * 0.01, t + 0.09);
+    mod.connect(mg); mg.connect(c.frequency);
+    const g = ctx.createGain(); const peak = 0.10 + 0.42 * vel;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0012, t + 0.3 + 0.35 * vel);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1200 + 5200 * vel;
+    const p = ctx.createStereoPanner(); p.pan.value = pan;
+    c.connect(g); g.connect(lp); lp.connect(p); p.connect(dest);
+    c.start(t); mod.start(t); c.stop(t + 0.8); mod.stop(t + 0.8);
+  },
+  pluckBuf(ctx, m, bucket) {                        // Karplus-Strong string, cached per note/brightness
+    const sr = ctx.sampleRate, key = sr + '|' + m + '|' + bucket;
+    if (this.ksCache.has(key)) return this.ksCache.get(key);
+    const f = midiHz(m), N = Math.max(2, Math.round(sr / f)), L = Math.floor(sr * 1.5);
+    const buf = ctx.createBuffer(1, L, sr), d = buf.getChannelData(0);
+    let prev = 0; for (let i = 0; i < N; i++) { const w = Math.random() * 2 - 1; d[i] = w * 0.6 + prev * 0.4; prev = w; }
+    const rho = Math.min(0.9995, 0.991 + 0.0045 * ((bucket + 0.5) / 5));
+    for (let i = N; i < L; i++) { const a = d[i - N]; const b = (i - N - 1 >= 0) ? d[i - N - 1] : d[0]; d[i] = 0.5 * rho * (a + b); }
+    this.ksCache.set(key, buf); return buf;
+  },
+  pluck(ctx, dest, m, vel, t, pan = 0) {            // bubble ↔ wall: plucked string
+    const bucket = Math.round(clamp(vel, 0, 1) * 4);
+    const src = ctx.createBufferSource(); src.buffer = this.pluckBuf(ctx, m, bucket);
+    const g = ctx.createGain(); g.gain.value = 0.12 + 0.5 * vel;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900 + 6000 * vel;
+    const p = ctx.createStereoPanner(); p.pan.value = pan;
+    src.connect(g); g.connect(lp); lp.connect(p); p.connect(dest); src.start(t);
+  },
+  chime(ctx, dest, m, vel, t, pan = 0, level = 1) { // bubble ↔ hand blocker: glass bell (inharmonic partials)
+    const f = midiHz(m), ratios = [1, 2.76, 5.40, 8.93], gains = [1, 0.45, 0.22, 0.10], decays = [2.4, 1.6, 1.1, 0.7];
+    const p = ctx.createStereoPanner(); p.pan.value = pan;
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 220; hp.connect(p); p.connect(dest);
+    const peak = (0.07 + 0.38 * vel) * level;
+    ratios.forEach((r, i) => {
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f * r * (1 + rnd(-0.002, 0.002));
+      const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak * gains[i], t + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + decays[i] * (0.6 + 0.6 * vel));
+      o.connect(g); g.connect(hp); o.start(t); o.stop(t + 3.5);
+    });
+  },
+  pop(ctx, dest, vel, t, pan = 0) {                 // bubble pops at end of life
+    const src = ctx.createBufferSource(); src.buffer = this.noiseFor(ctx);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 1.4;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.12 * vel, t + 0.002); g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+    const p = ctx.createStereoPanner(); p.pan.value = pan;
+    src.connect(bp); bp.connect(g); g.connect(p); p.connect(dest); src.start(t, Math.random() * 0.5); src.stop(t + 0.08);
+  },
+  breath(ctx, dest, strength, t) {                  // the blow itself: filtered noise whoosh
+    const src = ctx.createBufferSource(); src.buffer = this.noiseFor(ctx); src.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.8;
+    bp.frequency.setValueAtTime(380, t); bp.frequency.exponentialRampToValueAtTime(1500, t + 0.18); bp.frequency.exponentialRampToValueAtTime(420, t + 0.7);
+    const g = ctx.createGain(); const peak = 0.06 + 0.16 * clamp(strength, 0.5, 1.5);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + 0.08); g.gain.setTargetAtTime(0, t + 0.15, 0.22);
+    const p = ctx.createStereoPanner(); p.pan.value = rnd(-0.3, 0.3);
+    src.connect(bp); bp.connect(g); g.connect(p); p.connect(dest); src.start(t); src.stop(t + 1.4);
+  },
+
+  // ---- generative accompaniment: chord walk + bass + probabilistic arpeggio + sparse bells
+  pickNext(name) {
+    const opts = this.NEXT[name]; let tot = 0; opts.forEach(o => tot += o[1]); let r = Math.random() * tot;
+    for (const [n, w] of opts) { r -= w; if (r <= 0) return n; } return opts[0][0];
+  },
+  schedule() {
+    const ctx = this.ctx; if (!ctx || ctx.state !== 'running') return;
+    const beat = 60 / this.bpm;
+    while (this.nextBeat < ctx.currentTime + 0.25) { this.onBeat(this.beat, this.nextBeat); this.beat++; this.nextBeat += beat; }
+  },
+  onBeat(i, t) {
+    const ctx = this.ctx, beat = 60 / this.bpm;
+    if (i % 8 === 0) {
+      const name = i === 0 ? 'D' : this.pickNext(this.chord.name);
+      this.chord = Object.assign({}, this.CHORDS[name], { name }); S.chordName = name; $('chordTxt').textContent = name;
+      this.pad(ctx, this.musicBus, this.padLP, this.chord.notes, t, beat * 8);
+    }
+    const inBar = i % 4;
+    if (inBar === 0) this.bass(ctx, this.musicBus, this.chord.bass, 0.9, t);
+    if (inBar === 2 && Math.random() < 0.55) this.bass(ctx, this.musicBus, this.chord.bass + (Math.random() < 0.5 ? 7 : 12), 0.6, t);
+    const density = 0.34 + 0.18 * (0.5 + 0.5 * Math.sin(i * 0.11));
+    for (let k = 0; k < 2; k++) {
+      const tt = t + k * beat / 2;
+      if (Math.random() < density) {
+        const notes = this.chord.notes; let m = notes[(Math.random() * notes.length) | 0];
+        if (Math.random() < 0.3) m += 12; if (Math.random() < 0.15) m = this.pentaNear(m + 2);
+        this.epiano(ctx, this.musicBus, m, 0.35 + Math.random() * 0.5, tt, rnd(-0.5, 0.5));
+      }
+    }
+    if (Math.random() < 0.10) this.chime(ctx, this.musicBus, this.chord.notes[(Math.random() * 4) | 0] + 24, 0.3, t + Math.random() * beat, rnd(-0.7, 0.7), 0.5);
+  },
+  pentaNear(m) {
+    const pc = ((m % 12) + 12) % 12; let best = this.PENTA[0], bd = 99;
+    for (const p of this.PENTA) { const d = Math.abs(p - pc); if (d < bd) { bd = d; best = p; } }
+    return m - pc + best;
+  },
+  pickPitch(r) {                                    // big bubble → low octave; chord tones weighted ×3
+    const sizeT = clamp((r / S.SC - 18) / 52, 0, 1), oct = 5 - Math.round(sizeT * 2);
+    const chordPcs = this.chord ? this.chord.notes.map(n => n % 12) : [2, 6, 9];
+    const w = this.PENTA.map(p => chordPcs.includes(p) ? 3 : 1); let tot = w[0] + w[1] + w[2] + w[3] + w[4], x = Math.random() * tot, pc = this.PENTA[0];
+    for (let i = 0; i < 5; i++) { x -= w[i]; if (x <= 0) { pc = this.PENTA[i]; break; } }
+    return 12 * (oct + 1) + pc;
+  },
+  note(type, r, impact, x) {                        // collision → note; rate-limited; returns midi or undefined
+    const now = performance.now();
+    if (now - S.lastNoteAt < 45) return;
+    if (now > S.secMark) { S.secMark = now + 1000; S.noteCount = 0; }
+    if (S.noteCount >= 12) return;
+    const vel = clamp((impact - 50 * S.SC) / (520 * S.SC), 0, 1); if (vel <= 0.01) return;
+    const v = 0.2 + 0.8 * Math.pow(vel, 0.75), m = this.pickPitch(r);
+    const pan = clamp((x / S.W) * 2 - 1, -0.85, 0.85) * 0.8, t = this.ctx.currentTime + 0.005;
+    if (type === 'bubble') this.blip(this.ctx, this.sfxBus, m, v, t, pan);
+    else if (type === 'wall') this.pluck(this.ctx, this.sfxBus, m, v, t, pan);
+    else this.chime(this.ctx, this.sfxBus, m, v, t, pan, 1);
+    S.lastNoteAt = now; S.noteCount++; return m;
+  },
+};
+
+// ============================================================ bubbles
+class Bubble {
+  constructor(x, y, r, strength) {
+    this.x = x; this.y = y; this.r = r; this.m = r * r;
+    this.z = rnd(0.65, 1.35);                        // depth: far = dimmer
+    const sp = (180 + 320 * strength) * S.SC, a = -Math.PI / 2 + rnd(-0.6, 0.6);
+    this.vx = Math.cos(a) * sp * rnd(0.7, 1.1); this.vy = Math.sin(a) * sp;
+    this.phase = rnd(TAU); this.wob = rnd(1.5, 3.5);
+    this.born = performance.now(); this.life = rnd(24, 40) * 1000;
+    this.lastNote = 0; this.flash = 0;
+    this.sprite = null; this.spriteKey = ''; this.spriteAt = 0;
+  }
+}
+
+function blow(strength = 1) {
+  if (!S.started || !S.W) return;
+  const now = performance.now(); S.lastBlowAt = now; S.blowGlow = 1;
+  if (A.ctx) A.breath(A.ctx, A.sfxBus, strength, A.ctx.currentTime);
+  const n = 1 + Math.floor(strength * 1.6 + Math.random() * 0.7);   // 1–3 bubbles, more when stronger
+  for (let i = 0; i < n; i++) {
+    const r = (18 + Math.random() * 40 + strength * 10) * S.SC;
+    const x = S.W / 2 + rnd(-70, 70) * S.SC, y = S.H - r * 0.6 - i * 28 * S.SC;
+    const b = new Bubble(x, y, r, strength); b.vx += rnd(-140, 140) * S.SC; S.bubbles.push(b);
+  }
+  for (let i = 0; i < 4; i++) S.streaks.push({ x: S.W / 2 + rnd(-60, 60) * S.SC, y: S.H - rnd(0, 50) * S.SC, vy: -(300 + rnd(300)) * S.SC, age: 0, life: rnd(0.4, 0.8), len: rnd(40, 120) * S.SC });
+}
+
+function popBubble(i, withSound) {
+  const b = S.bubbles[i]; if (!b) return;
+  S.bubbles.splice(i, 1); if (b.sprite) { b.sprite.remove(); b.sprite = null; }
+  if (withSound && A.ctx) { const pan = clamp((b.x / S.W) * 2 - 1, -0.85, 0.85) * 0.8; A.pop(A.ctx, A.sfxBus, 0.45, A.ctx.currentTime, pan); }
+  S.ripples.push({ x: b.x, y: b.y, r0: b.r * 0.6, age: 0, life: 0.6, hue: 190, soft: true });
+}
+
+function addRipple(x, y, midi, impact) {
+  const hue = PC_HUE[midi % 12] ?? 190;
+  S.ripples.push({ x, y, r0: 4 * S.SC, age: 0, life: 0.7, hue, soft: false });
+}
+
+const FO = { fx: 0, fy: 0 };
+function flowAt(x, y, t) {   // curl noise: divergence-free, zero-mean — bubbles swirl instead of drifting into a corner or a sink
+  const s1 = 0.0012, s2 = 0.005, e = 6;
+  let a = noise((x + e) * s1, y * s1, t), b = noise((x - e) * s1, y * s1, t), c = noise(x * s1, (y + e) * s1, t), d = noise(x * s1, (y - e) * s1, t);
+  let fx = (c - d) / (2 * e * s1), fy = -(a - b) / (2 * e * s1);
+  a = noise((x + e) * s2 + 100, y * s2, t * 1.6); b = noise((x - e) * s2 + 100, y * s2, t * 1.6); c = noise(x * s2 + 100, (y + e) * s2, t * 1.6); d = noise(x * s2 + 100, (y - e) * s2, t * 1.6);
+  fx += 0.35 * (c - d) / (2 * e * s2); fy -= 0.35 * (a - b) / (2 * e * s2);
+  FO.fx = fx; FO.fy = fy; return FO;
+}
+
+function stepBubbles(dt, now) {
+  const t = now * 0.001, B = S.bubbles, SC = S.SC;
+  for (const b of B) {
+    const f = flowAt(b.x, b.y, t * 0.09);
+    const ax = f.fx * FLOW_K * SC + rnd(-30, 30) * SC;
+    const ay = f.fy * FLOW_K * SC - (3 + 5 * Math.sqrt(b.r / SC / 40)) * SC + rnd(-30, 30) * SC;   // near-neutral buoyancy: drift, don't climb
+    b.vx += ax * dt; b.vy += ay * dt;
+    const drag = Math.exp(-dt / (0.6 + b.r / SC / 60)); b.vx *= drag; b.vy *= drag;
+    const sp = Math.hypot(b.vx, b.vy), maxSp = 950 * SC; if (sp > maxSp) { b.vx *= maxSp / sp; b.vy *= maxSp / sp; }
+    const top = S.H * 0.12, pen = (top - (b.y - b.r)) / top;   // soft ceiling: pushes back down so bubbles don't pile up in a row
+    if (pen > 0) { b.vy += 170 * SC * pen * dt; b.vx += rnd(-40, 40) * SC * dt; }
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.flash > 0) b.flash = Math.max(0, b.flash - dt * 3.2);
+  }
+  // bubble ↔ bubble (mass ∝ r², elastic)
+  for (let i = 0; i < B.length; i++) {
+    const a = B[i];
+    for (let j = i + 1; j < B.length; j++) {
+      const c = B[j], dx = c.x - a.x, dy = c.y - a.y, rr = a.r + c.r, d2 = dx * dx + dy * dy;
+      if (d2 >= rr * rr || d2 === 0) continue;
+      const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, overlap = rr - d, tm = a.m + c.m;
+      a.x -= nx * overlap * (c.m / tm); a.y -= ny * overlap * (c.m / tm); c.x += nx * overlap * (a.m / tm); c.y += ny * overlap * (a.m / tm);
+      const rvn = (c.vx - a.vx) * nx + (c.vy - a.vy) * ny; if (rvn >= 0) continue;
+      const jimp = -(1 + 0.92) * rvn / (1 / a.m + 1 / c.m);
+      a.vx -= jimp * nx / a.m; a.vy -= jimp * ny / a.m; c.vx += jimp * nx / c.m; c.vy += jimp * ny / c.m;
+      const impact = -rvn;
+      if (impact > 55 * SC && now - Math.max(a.lastNote, c.lastNote) > 170) {
+        a.lastNote = c.lastNote = now; a.flash = c.flash = 1;
+        const cx = a.x + nx * a.r, cy = a.y + ny * a.r, src = a.r < c.r ? a : c;
+        const m = A.note('bubble', src.r, impact, cx); if (m !== undefined) addRipple(cx, cy, m, impact);
+      }
+    }
+  }
+  // walls
+  for (const b of B) {
+    const r = b.r; let hit = 0, nx = 0, ny = 0;
+    if (b.x - r < 0) { b.x = r; if (b.vx < 0) { hit = -b.vx; nx = 1; } b.vx = Math.abs(b.vx) * 0.86; b.vy *= 0.985; }
+    else if (b.x + r > S.W) { b.x = S.W - r; if (b.vx > 0) { hit = b.vx; nx = -1; } b.vx = -Math.abs(b.vx) * 0.86; b.vy *= 0.985; }
+    if (b.y - r < 0) { b.y = r; if (b.vy < 0) { hit = Math.max(hit, -b.vy); ny = 1; } b.vy = Math.abs(b.vy) * 0.86; b.vx *= 0.985; }
+    else if (b.y + r > S.H) { b.y = S.H - r; if (b.vy > 0) { hit = Math.max(hit, b.vy); ny = -1; } b.vy = -Math.abs(b.vy) * 0.86; b.vx *= 0.985; }
+    if (hit > 70 * SC && now - b.lastNote > 240) {
+      b.lastNote = now; b.flash = 1; const cx = b.x - nx * r, cy = b.y - ny * r;
+      const m = A.note('wall', b.r, hit, cx); if (m !== undefined) addRipple(cx, cy, m, hit);
+    }
+  }
+  // hand blockers (gesture step fills S.obstacles)
+  for (const o of S.obstacles) {
+    for (const b of B) {
+      const dx = b.x - o.x, dy = b.y - o.y, rr = b.r + o.r, d2 = dx * dx + dy * dy; if (d2 >= rr * rr) continue;
+      const d = Math.sqrt(d2) || 0.001, nx = dx / d, ny = dy / d; b.x = o.x + nx * rr; b.y = o.y + ny * rr;
+      const rvn = b.vx * nx + b.vy * ny; if (rvn >= 0) continue;
+      b.vx -= 1.9 * rvn * nx; b.vy -= 1.9 * rvn * ny; const impact = -rvn;
+      if (impact > 50 * SC && now - b.lastNote > 200) {
+        b.lastNote = now; b.flash = 1; const cx = o.x + nx * o.r, cy = o.y + ny * o.r;
+        const m = A.note('hand', b.r, impact, cx); if (m !== undefined) addRipple(cx, cy, m, impact);
+      }
+    }
+  }
+  for (let i = B.length - 1; i >= 0; i--) if (now - B[i].born > B[i].life) popBubble(i, true);
+  if (B.length > 60) popBubble(0, false);
+}
+
+// ============================================================ rendering
+let cnv;
+function resizeScale() { S.SC = Math.min(S.H / 900, S.W / 640); }   // phones (portrait) get smaller bubbles so the scene breathes
+function setup() {
+  S.pd = Math.min(window.devicePixelRatio || 1, 2); pixelDensity(S.pd);
+  cnv = createCanvas(windowWidth, windowHeight); S.W = width; S.H = height; resizeScale();
+  colorMode(RGB, 255, 255, 255, 255); frameRate(60);
+  makeBg(); makeGrain();
+  cnv.canvas.addEventListener('pointerdown', () => { if (!S.started) return; blow(0.9); S.mouseHeld = true; });
+  window.addEventListener('pointerup', () => S.mouseHeld = false);
+  window.__bm.ready = true;
+  if (S.started) starterBubbles();                   // "开始" was clicked before p5 finished loading
+  setTimeout(() => { document.title = '虹彩呼吸 · Iridescent Breath'; }, 0);
+}
+function windowResized() { resizeCanvas(windowWidth, windowHeight); S.W = width; S.H = height; resizeScale(); makeBg(); }
+
+function makeBg() {
+  const g = S.bgG = createGraphics(S.W, S.H); const c = g.drawingContext;
+  const grd = c.createLinearGradient(0, 0, 0, S.H);
+  grd.addColorStop(0, '#060812'); grd.addColorStop(0.55, '#0b1426'); grd.addColorStop(1, '#0a1a30');
+  c.fillStyle = grd; c.fillRect(0, 0, S.W, S.H);
+  const v = c.createRadialGradient(S.W / 2, S.H * 0.55, S.H * 0.3, S.W / 2, S.H * 0.55, Math.max(S.W, S.H) * 0.75);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(2,4,10,0.75)');
+  c.fillStyle = v; c.fillRect(0, 0, S.W, S.H);
+}
+function makeGrain() {
+  const g = createGraphics(160, 160); g.loadPixels();
+  for (let i = 0; i < g.pixels.length; i += 4) { const v = 128 + (Math.random() * 2 - 1) * 90; g.pixels[i] = g.pixels[i + 1] = g.pixels[i + 2] = v; g.pixels[i + 3] = 255; }
+  g.updatePixels();
+  S.grainPat = drawingContext.createPattern(g.canvas, 'repeat'); g.remove();
+}
+
+function draw() {
+  const now = performance.now(); const dt = Math.min(0.05, (now - (S.lastT || now)) / 1000); S.lastT = now;
+  background(7, 10, 22);
+  drawBg(now);
+  if (S.started) { stepBubbles(dt, now); updateMic(now); heldBlow(now); }
+  drawStreaks(dt); drawBubbles(now, dt); drawRipples(dt); drawOrigin(dt);
+  if (now - S.hudAt > 100) { S.hudAt = now; updateHud(); }
+}
+
+function drawBg(now) {
+  image(S.bgG, 0, 0);
+  const c = drawingContext; c.save(); c.globalCompositeOperation = 'lighter';
+  const t = now * 0.00007;
+  const blobs = [[0.25, 0.35, 'rgba(30,120,140,0.10)'], [0.78, 0.25, 'rgba(90,60,160,0.10)'], [0.6, 0.8, 'rgba(20,50,120,0.11)'], [0.1, 0.85, 'rgba(60,40,120,0.08)']];
+  for (let i = 0; i < blobs.length; i++) {
+    const [bx, by, col] = blobs[i];
+    const x = (bx + 0.12 * noise(t * 3 + i * 10, i)) * S.W, y = (by + 0.12 * noise(i * 10, t * 3 + i)) * S.H, r = S.H * (0.28 + 0.1 * noise(t * 2 + i, i + 5));
+    const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  c.restore();
+  if (S.grainPat) { c.save(); c.globalAlpha = 0.045; c.fillStyle = S.grainPat; c.fillRect(0, 0, S.W, S.H); c.restore(); }
+}
+
+function makeSprite(r, drift) {
+  const Sz = Math.max(4, Math.ceil(r * 2.6)), g = createGraphics(Sz, Sz), c = g.drawingContext, cx = Sz / 2, cy = Sz / 2, R = r;
+  g.clear();
+  let grd = c.createRadialGradient(cx, cy, R * 0.2, cx, cy, R);
+  grd.addColorStop(0, 'rgba(255,255,255,0)'); grd.addColorStop(0.75, 'rgba(200,220,255,0.03)'); grd.addColorStop(1, 'rgba(220,235,255,0.14)');
+  c.fillStyle = grd; c.beginPath(); c.arc(cx, cy, R, 0, TAU); c.fill();
+  c.globalCompositeOperation = 'lighter';
+  const N = 40, lw = Math.max(1.5, R * 0.05);
+  for (let pass = 0; pass < 2; pass++) {
+    c.lineWidth = pass === 0 ? lw * 3 : lw; c.globalAlpha = pass === 0 ? 0.22 : 1;
+    for (let i = 0; i < N; i++) {
+      const a0 = i / N * TAU, a1 = (i + 1.3) / N * TAU;
+      const hue = ((drift + (a0 / TAU) * 140) % 360 + 360) % 360;
+      const tl = 0.5 + 0.5 * Math.cos(a0 + 2.4), br = 0.5 + 0.5 * Math.cos(a0 - 0.8);
+      const alpha = 0.2 + 0.56 * Math.max(tl * 0.8, br);
+      c.strokeStyle = `hsla(${hue},92%,72%,${alpha})`;
+      c.beginPath(); c.arc(cx, cy, R - lw / 2, a0, a1); c.stroke();
+    }
+  }
+  c.globalAlpha = 1;
+  const hx = cx - R * 0.42, hy = cy - R * 0.42, hr = R * 0.30;
+  grd = c.createRadialGradient(hx, hy, 0, hx, hy, hr); grd.addColorStop(0, 'rgba(255,255,255,0.85)'); grd.addColorStop(0.5, 'rgba(255,255,255,0.25)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = grd; c.beginPath(); c.arc(hx, hy, hr, 0, TAU); c.fill();
+  c.fillStyle = 'rgba(255,255,255,0.92)'; c.beginPath(); c.arc(cx - R * 0.5, cy - R * 0.52, Math.max(1, R * 0.05), 0, TAU); c.fill();
+  const sx = cx + R * 0.46, sy = cy + R * 0.5, sr = R * 0.22;
+  grd = c.createRadialGradient(sx, sy, 0, sx, sy, sr); grd.addColorStop(0, 'rgba(255,255,255,0.34)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = grd; c.beginPath(); c.arc(sx, sy, sr, 0, TAU); c.fill();
+  c.strokeStyle = 'hsla(38,100%,66%,0.35)'; c.lineWidth = lw * 1.6; c.beginPath(); c.arc(cx, cy, R * 0.88, Math.PI * 0.25, Math.PI * 0.75); c.stroke();
+  c.globalCompositeOperation = 'source-over';
+  c.strokeStyle = 'rgba(8,16,36,0.22)'; c.lineWidth = lw * 1.2; c.beginPath(); c.arc(cx, cy, R * 0.95, -0.2, 1.2); c.stroke();
+  return g;
+}
+
+function drawBubbles(now, dt) {
+  const B = S.bubbles; B.sort((a, b) => a.z - b.z);
+  let budget = 4; const c = drawingContext;
+  push(); blendMode(ADD);
+  for (const b of B) {
+    const drift = now * 0.02 + b.phase * 57 + Math.atan2(b.vy, b.vx) * 30;
+    const key = Math.round(b.r / 3) * 3 + '|' + Math.round(drift / 16);
+    if (!b.sprite || (key !== b.spriteKey && budget > 0 && now - b.spriteAt > 250)) {
+      if (b.sprite) b.sprite.remove();
+      b.sprite = makeSprite(Math.round(b.r / 3) * 3, drift); b.spriteKey = key; b.spriteAt = now; budget--;
+    }
+    const age = (now - b.born) / 1000, grow = age < 0.5 ? easeOutBack(clamp(age / 0.5, 0, 1)) : 1;
+    const wob = 1 + 0.025 * Math.sin(now * 0.001 * b.wob * 4 + b.phase);
+    const sz = b.sprite.width, alpha = 0.55 + 0.45 * (b.z - 0.65) / 0.7;
+    c.globalAlpha = alpha;
+    push(); translate(b.x, b.y); rotate(b.phase * 0.1); scale(grow * (2 - wob), grow * wob);
+    image(b.sprite, -sz / 2, -sz / 2); pop();
+    if (b.flash > 0) {
+      c.globalAlpha = b.flash * 0.7 * alpha;
+      stroke(200, 230, 255); strokeWeight(2); noFill(); ellipse(b.x, b.y, b.r * 2 * (1 + (1 - b.flash) * 0.25));
+    }
+  }
+  c.globalAlpha = 1; blendMode(BLEND); pop();
+}
+
+function drawRipples(dt) {
+  push(); blendMode(ADD); noFill();
+  for (let i = S.ripples.length - 1; i >= 0; i--) {
+    const r = S.ripples[i]; r.age += dt; const k = r.age / r.life; if (k >= 1) { S.ripples.splice(i, 1); continue; }
+    colorMode(HSB, 360, 100, 100, 1); stroke(r.hue, 70, 100, (1 - k) * (r.soft ? 0.35 : 0.7)); colorMode(RGB, 255, 255, 255, 255);
+    strokeWeight(lerp(2.5, 0.5, k)); ellipse(r.x, r.y, (r.r0 + k * 70 * S.SC) * 2);
+  }
+  pop();
+}
+
+function drawStreaks(dt) {
+  push(); blendMode(ADD); strokeWeight(2);
+  for (let i = S.streaks.length - 1; i >= 0; i--) {
+    const s = S.streaks[i]; s.age += dt; if (s.age >= s.life) { S.streaks.splice(i, 1); continue; }
+    s.y += s.vy * dt; const k = s.age / s.life;
+    const c = drawingContext, g = c.createLinearGradient(s.x, s.y, s.x, s.y + s.len);
+    g.addColorStop(0, `rgba(190,230,255,${0.35 * (1 - k)})`); g.addColorStop(1, 'rgba(190,230,255,0)');
+    c.strokeStyle = g; c.beginPath(); c.moveTo(s.x, s.y); c.lineTo(s.x, s.y + s.len); c.stroke();
+  }
+  pop();
+}
+
+function drawOrigin(dt) {
+  S.blowGlow = Math.max(0, S.blowGlow - dt * 1.6);
+  const pulse = 0.18 + 0.08 * Math.sin(performance.now() * 0.002) + S.blowGlow * 0.6;
+  const c = drawingContext, r = S.H * 0.22 * (1 + S.blowGlow * 0.5), x = S.W / 2, y = S.H + r * 0.25;
+  c.save(); c.globalCompositeOperation = 'lighter';
+  const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(140,200,255,${pulse})`); g.addColorStop(1, 'rgba(140,200,255,0)');
+  c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2); c.restore();
+}
+
+// ============================================================ inputs
+function heldBlow(now) { if ((S.spaceHeld || S.mouseHeld) && now - S.lastBlowAt > 330) blow(0.75); }
+
+async function initMic() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    A.micStream = stream; A.micAn = A.ctx.createAnalyser(); A.micAn.fftSize = 2048; A.micAn.smoothingTimeConstant = 0.2;
+    A.micFreq = new Uint8Array(A.micAn.frequencyBinCount);
+    A.ctx.createMediaStreamSource(stream).connect(A.micAn); S.mic.on = true;
+  } catch (e) { toast('麦克风不可用（' + (e.name || '未知') + '），用鼠标 / 空格吹气'); }
+}
+function updateMic(now) {
+  if (!S.mic.on || !A.micAn) return;
+  A.micAn.getByteFrequencyData(A.micFreq);
+  const binHz = A.ctx.sampleRate / A.micAn.fftSize, nLow = Math.max(2, Math.round(320 / binHz));
+  let low = 0; for (let i = 1; i <= nLow; i++) low += A.micFreq[i]; low /= nLow * 255;
+  let tot = 0; for (let i = 1; i < A.micFreq.length; i++) tot += A.micFreq[i]; tot /= (A.micFreq.length - 1) * 255;
+  S.mic.level = S.mic.level * 0.6 + low * 0.4; S.mic.ratio = tot > 0.01 ? low / tot : 0;
+  const TH = S.mic.th;
+  if (S.mic.level < TH - 0.08) { if (S.mic.belowSince < 0) S.mic.belowSince = now; }
+  else if (S.mic.level > TH && S.mic.belowSince > 0 && now - S.mic.belowSince > 150 && now - S.mic.lastBlowAt > 500) {
+    blow(clamp(0.6 + (S.mic.level - TH) * 2.0, 0.6, 1.4)); S.mic.lastBlowAt = now; S.mic.belowSince = -1;
+  }
+}
+
+// ---- K10 over USB serial (Web Serial): one JSON line per event/heartbeat: {"c":count,"s":strength,"h":humidity,"t":ms}
+async function connectK10() {
+  if (!('serial' in navigator)) { toast('这个浏览器不支持 Web Serial，请用电脑版 Chrome / Edge'); return; }
+  try {
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    S.k10.port = port; S.k10.connected = true; S.k10.count = -1; S.k10.humi = null;
+    toast('K10 已连接'); readLoop(port);
+  } catch (e) { if (e.name !== 'NotFoundError') toast('K10 连接失败：' + e.message); }
+}
+async function readLoop(port) {
+  const dec = new TextDecoder(); let buf = '';
+  while (port.readable) {
+    const reader = port.readable.getReader();
+    try {
+      while (true) {
+        const { value, done } = await reader.read(); if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); handleK10Line(line); }
+      }
+    } catch (e) { break; } finally { reader.releaseLock(); }
+  }
+  S.k10.connected = false; S.k10.port = null; toast('K10 已断开');
+}
+function handleK10Line(line) {
+  if (line[0] !== '{') return;
+  let m; try { m = JSON.parse(line); } catch (e) { return; }
+  S.k10.lastAt = performance.now(); if (typeof m.h === 'number') S.k10.humi = m.h;
+  const c = m.c | 0;
+  if (S.k10.count >= 0 && c > S.k10.count) { const n = Math.min(3, c - S.k10.count); for (let k = 0; k < n; k++) blow(clamp(m.s || 1, 0.5, 1.5)); }
+  S.k10.count = c;                                   // board rebooted → counter restarts, nothing fires
+}
+
+// ============================================================ UI
+let toastTimer = 0;
+function toast(msg, ms = 2200) { const el = $('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), ms); }
+function updateHud() {
+  $('micDot').className = 'dot' + (S.mic.on ? ' on' : '');
+  $('micBar').style.width = clamp(S.mic.level * 125, 0, 100) + '%';
+  $('k10Dot').className = 'dot' + (S.k10.connected ? ' on' : '');
+  $('k10Txt').textContent = S.k10.connected ? (S.k10.humi != null ? '湿度 ' + S.k10.humi.toFixed(1) + '%' : '已连接') : '未连接';
+  $('bubTxt').textContent = S.bubbles.length;
+}
+function toggleFS() { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.(); }
+
+async function start(withMic = true) {
+  if (S.started) return; S.started = true;
+  $('start').classList.add('hide'); $('hud').classList.add('on'); $('fs').classList.add('on');
+  try { A.init(); } catch (e) { console.error('audio init failed', e); toast('音频初始化失败：' + e.message); }
+  if (window.__bm.ready) starterBubbles();
+  toast('吹一口气 · 或点按 / 空格', 3200);
+  if (withMic) await initMic();                      // last: a pending permission prompt must not hold up the scene
+}
+function starterBubbles() { for (let i = 0; i < 3; i++) setTimeout(() => blow(0.6), 200 + i * 220); }
+
+$('go').addEventListener('click', () => start(true));
+$('k10Btn').addEventListener('click', connectK10);
+$('fsBtn').addEventListener('click', toggleFS);
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); if (!S.started) return; if (!e.repeat) { blow(1.0); S.spaceHeld = true; } }
+  else if (e.key === 'f' || e.key === 'F') toggleFS();
+});
+window.addEventListener('keyup', e => { if (e.code === 'Space') S.spaceHeld = false; });
+
+// ============================================================ test hooks (used by the automated checks; harmless for visitors)
+window.setup = setup; window.draw = draw; window.windowResized = windowResized;   // p5 global mode looks these up on window
+window.__bm = {
+  ready: false,
+  start: () => start(false),
+  blow,
+  setMicThreshold: v => { S.mic.th = v; },
+  state: () => ({ started: S.started, bubbles: S.bubbles.length, audio: A.ctx ? A.ctx.state : 'none', chord: S.chordName, mic: Object.assign({}, S.mic), k10: Object.assign({}, S.k10, { port: S.k10.port ? 'open' : null }), notes: S.noteCount, ripples: S.ripples.length }),
+  list: () => S.bubbles.map(b => ({ x: Math.round(b.x), y: Math.round(b.y), r: Math.round(b.r) })),
+  flowStats: () => { let sx = 0, sy = 0, m = 0, n = 0; for (let x = 50; x < S.W; x += 120) for (let y = 50; y < S.H; y += 120) { const f = flowAt(x, y, 1.0); sx += f.fx; sy += f.fy; m += Math.hypot(f.fx, f.fy); n++; } return { n, meanFx: sx / n, meanFy: sy / n, meanMag: m / n }; },
+  // render every instrument offline and measure RMS — proves each one actually produces sound
+  async renderTest() {
+    const sr = 44100, ctx = new OfflineAudioContext(2, sr * 10, sr);
+    const dest = ctx.createGain(); dest.gain.value = 1; dest.connect(ctx.destination);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.connect(dest);
+    const ev = [
+      ['pad', 1, (t) => A.pad(ctx, dest, lp, [50, 57, 62, 66], t, 6)], ['bass', 2, (t) => A.bass(ctx, dest, 38, 0.9, t)],
+      ['epiano', 3, (t) => A.epiano(ctx, dest, 62, 0.7, t, 0)], ['blip', 4, (t) => A.blip(ctx, dest, 69, 0.8, t, 0)],
+      ['pluck', 5, (t) => A.pluck(ctx, dest, 62, 0.8, t, 0)], ['chime', 6, (t) => A.chime(ctx, dest, 74, 0.8, t, 0, 1)],
+      ['pop', 7, (t) => A.pop(ctx, dest, 0.8, t, 0)], ['breath', 8, (t) => A.breath(ctx, dest, 1.0, t)],
+    ];
+    ev.forEach(([n, t, f]) => f(t));
+    const buf = await ctx.startRendering(), L = buf.getChannelData(0), R = buf.getChannelData(1), out = {};
+    for (const [n, t] of ev) {
+      let s = 0, pk = 0; const a = Math.floor(t * sr), b = Math.floor((t + 1.5) * sr);
+      for (let i = a; i < b; i++) { const v = (L[i] + R[i]) * 0.5; s += v * v; pk = Math.max(pk, Math.abs(v)); }
+      out[n] = { rms: +Math.sqrt(s / (b - a)).toFixed(4), peak: +pk.toFixed(3) };
+    }
+    return out;
+  },
+};
+})();
+</script>
 </body>
 </html>
