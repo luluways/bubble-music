@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>虹彩呼吸 · Iridescent Breath</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #070a16; color: #dfe6ff;
+    font-family: "Noto Serif SC", "Songti SC", "STSong", serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; }
+  h1 { font-weight: 400; letter-spacing: .4em; margin-left: .4em; font-size: clamp(1.6rem, 4vw, 2.6rem); }
+  p { opacity: .55; font-size: .9rem; letter-spacing: .1em; }
+  .ring { width: 72px; height: 72px; border-radius: 50%;
+    background: conic-gradient(from 0deg, #7ef0d0, #7fb8ff, #c48cff, #ff9ad5, #ffd49a, #7ef0d0);
+    -webkit-mask: radial-gradient(circle, transparent 56%, #000 60%);
+            mask: radial-gradient(circle, transparent 56%, #000 60%);
+    animation: spin 6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <div class="ring"></div>
+  <h1>虹彩呼吸</h1>
+  <p>泡泡正在吹制中 · build 0</p>
+</body>
+</html>
