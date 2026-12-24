@@ -49,11 +49,13 @@
   #fs.on { opacity:1; }
   #panel { position:fixed; right:14px; top:14px; z-index:5; font-size:12px; line-height:1.75; color:var(--dim); text-align:left;
     background:rgba(10,16,32,.45); border:1px solid var(--line); border-radius:10px; padding:8px 12px; backdrop-filter:blur(6px);
-    opacity:0; transition:opacity .8s; pointer-events:none; min-width:210px; }
+    opacity:0; transition:opacity .8s; pointer-events:auto; min-width:210px; }
   #panel.on { opacity:1; }
   #panel b { color:var(--fg); font-weight:500; }
   #panel .ok { color:#7ef0d0; }
   #panel .bad { color:#ff9ad5; }
+  #panel button { all:unset; cursor:pointer; color:#7ef0d0; margin-left:8px; text-decoration:underline; font-size:11px; }
+  #panel button:hover { color:#fff; }
   @media (max-width:640px){ #hud{font-size:11px} .chip{padding:4px 8px} #start .how{font-size:.85rem} }
 </style>
 </head>
@@ -77,7 +79,7 @@
   <span class="chip"><span class="dot" id="k10Dot"></span>K10 <span id="k10Txt">未连接</span> <button id="k10Btn">连接</button></span>
   <span class="chip">和弦 <span id="chordTxt">—</span></span>
   <span class="chip">泡泡 <span id="bubTxt">0</span></span>
-  <span class="chip">吹气：点按 / 空格 · build 3</span>
+  <span class="chip">吹气：点按 / 空格 · build 4</span>
 </div>
 <div id="fs" class="chip"><button id="fsBtn">全屏 F</button></div>
 <div id="panel"></div>
@@ -799,9 +801,9 @@ function updateHud() {
   let gestLine;
   if (g.ready) gestLine = `<span class="ok">开</span> · ${g.hands.length} 只手 · ${Math.round(g.detMs)} ms`;
   else if (g.loading) gestLine = '模型加载中…（首次 10–20 秒）';
-  else if (g.err) gestLine = `<span class="bad">${g.errShort || '不可用'}</span>`;
-  else gestLine = '未开启';
-  const micLine = m.on ? `<span class="ok">开</span> · 电平 ${(m.level * 100).toFixed(0)}%${m.on && m.level * 100 > m.th * 100 ? ' · 吹！' : ''}` : `<span class="bad">关</span>（没有权限或没有麦克风）`;
+  else if (g.err) gestLine = `<span class="bad">${g.errShort || '不可用'}</span><button data-retry="gest">改好设置后重试</button>`;
+  else gestLine = '未开启<button data-retry="gest">开启</button>';
+  const micLine = m.on ? `<span class="ok">开</span> · 电平 ${(m.level * 100).toFixed(0)}%${m.level * 100 > m.th * 100 ? ' · 吹！' : ''}` : `<span class="bad">关</span><button data-retry="mic">重试</button>`;
   const k10Line = k.connected ? `<span class="ok">已连接</span> · ${k.humi != null ? '湿度 ' + k.humi.toFixed(1) + '% · 吹气 x' + k.count : '等待数据…'}` : `<span class="bad">未连接</span>（左下角 K10 → 连接 → 选 COM 口）`;
   const log = S.blowLog.map(e => `${e.src} ${e.s.toFixed(1)}`).join(' · ') || '—';
   $('panel').innerHTML = `<div>摄像头 <b>${gestLine}</b></div><div>麦克风 <b>${micLine}</b></div><div>K10 <b>${k10Line}</b></div><div>最近吹气 <b>${log}</b></div>`;
@@ -822,6 +824,11 @@ function starterBubbles() { for (let i = 0; i < 3; i++) setTimeout(() => blow(0.
 $('go').addEventListener('click', () => start(true));
 $('k10Btn').addEventListener('click', connectK10);
 $('fsBtn').addEventListener('click', toggleFS);
+$('panel').addEventListener('click', e => {           // retry camera / mic after fixing permissions, without reloading
+  const a = e.target && e.target.getAttribute && e.target.getAttribute('data-retry');
+  if (a === 'gest') { G.err = null; G.errShort = null; initGestures(); }
+  else if (a === 'mic') { initMic(); }
+});
 window.addEventListener('keydown', e => {
   if (e.code === 'Space') { e.preventDefault(); if (!S.started) return; if (!e.repeat) { blow(1.0, '空格'); S.spaceHeld = true; } }
   else if (e.key === 'f' || e.key === 'F') toggleFS();
