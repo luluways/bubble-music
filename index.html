@@ -56,19 +56,21 @@
   <h1 class="serif">虹彩呼吸</h1>
   <div class="sub">IRIDESCENT BREATH · 吹气生成的泡泡乐团</div>
   <div class="how">
-    <b>吹一口气</b>（对着麦克风，或点按 / 空格）→ 升起泡泡<br>
-    泡泡<b>彼此相撞</b>、<b>撞到边界</b>，就会落下音符；越用力越响<br>
+    <b>吹一口气</b>（对着 K10 传感器 / 麦克风，或点按 / 空格）→ 升起泡泡<br>
+    <b>挥手</b> = 一阵气流推着泡泡走，<b>手掌停住</b> = 一道隐形的墙让泡泡弹开<br>
+    泡泡<b>彼此相撞</b>、撞墙、撞上手，都会落下音符；越用力越响<br>
     网页自己在演奏和弦与伴奏，你只需改变泡泡的去向
   </div>
   <button id="go">开 始</button>
-  <div class="note">点击开始会请求麦克风权限（用于检测吹气）· 没有麦克风也能用鼠标和空格</div>
+  <div class="note">点击开始会请求摄像头和麦克风权限 · 没有摄像头也能用鼠标 / 空格 / K10 吹气</div>
 </div>
 <div id="hud">
   <span class="chip"><span class="dot" id="micDot"></span>麦克风 <span class="bar"><i id="micBar"></i></span></span>
+  <span class="chip"><span class="dot" id="gestDot"></span>手势 <span id="gestTxt">未开启</span></span>
   <span class="chip"><span class="dot" id="k10Dot"></span>K10 <span id="k10Txt">未连接</span> <button id="k10Btn">连接</button></span>
   <span class="chip">和弦 <span id="chordTxt">—</span></span>
   <span class="chip">泡泡 <span id="bubTxt">0</span></span>
-  <span class="chip">吹气：点按 / 空格 · build 1</span>
+  <span class="chip">吹气：点按 / 空格 · build 2</span>
 </div>
 <div id="fs" class="chip"><button id="fsBtn">全屏 F</button></div>
 <div id="toast"></div>
@@ -90,7 +92,7 @@ const $ = id => document.getElementById(id);
 // ============================================================ state
 const S = {
   started: false, W: 0, H: 0, SC: 1, pd: 1, lastT: 0, hudAt: 0,
-  bubbles: [], ripples: [], streaks: [], obstacles: [],   // obstacles: hand blockers (gesture step)
+  bubbles: [], ripples: [], streaks: [], gusts: [], obstacles: [],   // obstacles: hand blockers (gesture step)
   chordName: '—',
   lastNoteAt: 0, noteCount: 0, secMark: 0,
   lastBlowAt: -9999, blowGlow: 0,
@@ -468,8 +470,9 @@ function draw() {
   const now = performance.now(); const dt = Math.min(0.05, (now - (S.lastT || now)) / 1000); S.lastT = now;
   background(7, 10, 22);
   drawBg(now);
-  if (S.started) { stepBubbles(dt, now); updateMic(now); heldBlow(now); }
-  drawStreaks(dt); drawBubbles(now, dt); drawRipples(dt); drawOrigin(dt);
+  drawCamera();
+  if (S.started) { updateGestures(now); stepBubbles(dt, now); updateMic(now); heldBlow(now); }
+  drawStreaks(dt); drawBubbles(now, dt); drawGusts(dt); drawHands(now); drawRipples(dt); drawOrigin(dt);
   if (now - S.hudAt > 100) { S.hudAt = now; updateHud(); }
 }
 
@@ -635,6 +638,137 @@ function handleK10Line(line) {
   S.k10.count = c;                                   // board rebooted → counter restarts, nothing fires
 }
 
+// ============================================================ gestures: MediaPipe HandLandmarker + camera
+// 挥手（手掌速度 > 阈值）= 气流，对附近泡泡施加同向冲量；手掌停留 > 0.35 s = 隐形圆形阻挡物（S.obstacles）
+const G = { loading: false, ready: false, landmarker: null, video: null, stream: null, hands: [], lastVideoTime: -1, lastAt: 0, cam: null, detMs: 0, err: null, parity: 0, detCount: 0 };
+const HAND_CONN = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
+const MP_VER = '0.10.21', MP_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@' + MP_VER;
+const MODEL_URLS = [                                   // tried in order: jsDelivr mirror of this repo → same origin → Google
+  'https://cdn.jsdelivr.net/gh/luluways/bubble-music@main/models/hand_landmarker.task',
+  'models/hand_landmarker.task',
+  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+];
+async function pickModelUrl() {
+  for (const u of MODEL_URLS) {
+    try { const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 12000);
+      const r = await fetch(u, { method: 'HEAD', signal: ctl.signal, mode: 'cors' }); clearTimeout(tm);
+      if (r.ok) return u; } catch (e) { /* next */ }
+  }
+  return MODEL_URLS[0];
+}
+async function initGestures() {
+  if (G.loading || G.ready || G.err) return; G.loading = true; $('gestTxt').textContent = '加载中';
+  try {
+    if (!('mediaDevices' in navigator)) throw new Error('无摄像头接口');
+    toast('手势模型加载中…（首次约 10–20 秒）', 4000);
+    const mp = await import(MP_CDN + '/vision_bundle.mjs');
+    const vision = await mp.FilesetResolver.forVisionTasks(MP_CDN + '/wasm');
+    const modelAssetPath = await pickModelUrl();
+    const opts = d => ({ baseOptions: { modelAssetPath, delegate: d }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
+    try { G.landmarker = await mp.HandLandmarker.createFromOptions(vision, opts('GPU')); }
+    catch (e) { console.warn('GPU delegate failed, falling back to CPU', e); G.landmarker = await mp.HandLandmarker.createFromOptions(vision, opts('CPU')); }
+    G.video = document.createElement('video'); G.video.autoplay = true; G.video.muted = true; G.video.playsInline = true;
+    G.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    G.video.srcObject = G.stream; await G.video.play();
+    G.ready = true; $('gestTxt').textContent = '手势开'; toast('手势已开启：挥手推泡泡，手掌停住当墙', 3500);
+  } catch (e) {
+    G.err = String(e && e.message || e); console.error('gesture init failed', e);
+    $('gestTxt').textContent = '不可用'; toast('手势识别不可用（' + (e.name || '错误') + '）— 可以用鼠标 / 空格 / K10 继续玩', 4500);
+  }
+  G.loading = false;
+}
+function updateGestures(now) {
+  if (!G.ready || !G.video || G.video.readyState < 2) return;
+  if (G.video.currentTime === G.lastVideoTime) return;                 // no new camera frame yet
+  if (G.detMs > 45) { G.parity ^= 1; if (G.parity) return; }            // slow device → detect every other frame
+  G.lastVideoTime = G.video.currentTime;
+  if (G.detCount === 0) toast('手势识别预热中（首次约 5 秒，泡泡会停一下）…', 6000);   // first detect compiles GPU shaders
+  const t0 = performance.now(); let res;
+  try { res = G.landmarker.detectForVideo(G.video, t0); } catch (e) { console.warn('detect failed', e); return; }
+  G.detMs = performance.now() - t0; G.detCount++;
+  // camera → canvas "cover" mapping (mirrored)
+  const vw = G.video.videoWidth, vh = G.video.videoHeight; if (!vw) return;
+  const s = Math.max(S.W / vw, S.H / vh), dw = vw * s, dh = vh * s, ox = (S.W - dw) / 2, oy = (S.H - dh) / 2;
+  G.cam = { dw, dh, ox, oy };
+  const dt = clamp((now - (G.lastAt || now - 16)) / 1000, 0.01, 0.1); G.lastAt = now;
+  const seen = [];
+  for (const lms of (res.landmarks || [])) {
+    const pts = lms.map(p => ({ x: ox + (1 - p.x) * dw, y: oy + p.y * dh }));
+    const cx = (pts[0].x + pts[5].x + pts[9].x + pts[13].x + pts[17].x) / 5, cy = (pts[0].y + pts[5].y + pts[9].y + pts[13].y + pts[17].y) / 5;
+    seen.push({ pts, cx, cy, size: Math.hypot(pts[0].x - pts[9].x, pts[0].y - pts[9].y) });
+  }
+  for (const h of seen) {
+    let best = null, bd = 1e9;
+    for (const tr of G.hands) { if (tr.used) continue; const d = Math.hypot(tr.x - h.cx, tr.y - h.cy); if (d < bd) { bd = d; best = tr; } }
+    if (!best || bd > 0.3 * S.W) { best = { x: h.cx, y: h.cy, vx: 0, vy: 0, speed: 0, still: 0, lost: 1, size: h.size, pts: h.pts, used: true, obst: false, gust: 0 }; G.hands.push(best); }
+    best.used = true;
+    const nx = best.x + (h.cx - best.x) * 0.5, ny = best.y + (h.cy - best.y) * 0.5;          // smoothing
+    best.vx = best.vx * 0.5 + ((nx - best.x) / dt) * 0.5; best.vy = best.vy * 0.5 + ((ny - best.y) / dt) * 0.5;
+    best.x = nx; best.y = ny; best.size = best.size * 0.7 + h.size * 0.3; best.pts = h.pts;
+    best.speed = Math.hypot(best.vx, best.vy);
+    best.still = best.speed < 0.1 * S.W ? best.still + dt : 0;
+    best.lost = 0;
+  }
+  for (let i = G.hands.length - 1; i >= 0; i--) { const tr = G.hands[i]; if (tr.used) { tr.used = false; continue; } tr.lost += dt; if (tr.lost > 0.5) G.hands.splice(i, 1); }
+  S.obstacles.length = 0;
+  for (const tr of G.hands) {
+    if (tr.lost === 0) {
+      tr.obst = tr.still > 0.35 && tr.speed < 0.25 * S.W;
+      if (tr.speed > 0.55 * S.W) { tr.gust = 1; gustForce(tr, dt); S.gusts.push({ x: tr.x, y: tr.y, vx: tr.vx, vy: tr.vy, age: 0, life: 0.35 }); }
+    } else tr.obst = false;
+    if (!tr.obst && tr.speed >= 0.25 * S.W) tr.still = 0;
+    tr.gust = Math.max(0, tr.gust - dt * 3);
+    if (tr.obst) S.obstacles.push({ x: tr.x, y: tr.y, r: Math.max(36 * S.SC, tr.size * 0.72), hand: tr });
+  }
+}
+function gustForce(tr, dt) {
+  const sigma = 0.3 * S.W, s2 = sigma * sigma, k = 2.6;
+  for (const b of S.bubbles) { const dx = b.x - tr.x, dy = b.y - tr.y; const inf = Math.exp(-(dx * dx + dy * dy) / s2); b.vx += tr.vx * k * inf * dt; b.vy += tr.vy * k * inf * dt; }
+}
+function drawCamera() {
+  if (!G.ready || !G.cam || !G.video || G.video.readyState < 2) return;
+  const c = drawingContext; c.save(); c.globalAlpha = 0.42;
+  try { c.filter = 'saturate(0.35) brightness(0.6) contrast(1.05)'; } catch (e) { /* older browser: no filter */ }
+  c.translate(S.W, 0); c.scale(-1, 1);
+  c.drawImage(G.video, G.cam.ox, G.cam.oy, G.cam.dw, G.cam.dh);
+  c.restore();
+  c.save(); c.globalAlpha = 0.45; image(S.bgG, 0, 0); c.restore();       // keep the room dark and moody
+}
+function drawHands(now) {
+  if (!G.ready) return;
+  const c = drawingContext;
+  for (const tr of G.hands) {
+    if (tr.lost > 0 || !tr.pts) continue;
+    push(); blendMode(ADD);
+    c.globalAlpha = 0.55; stroke(170, 225, 255); strokeWeight(1.5); noFill();
+    for (const [i, j] of HAND_CONN) line(tr.pts[i].x, tr.pts[i].y, tr.pts[j].x, tr.pts[j].y);
+    fill(220, 245, 255); for (let k = 4; k <= 20; k += 4) circle(tr.pts[k].x, tr.pts[k].y, 4);
+    c.globalAlpha = 0.12 + 0.5 * tr.gust; fill(160, 220, 255); noStroke(); circle(tr.x, tr.y, tr.size * 0.5);
+    c.globalAlpha = 1; pop();
+    if (tr.obst) {                                                         // the invisible wall, made faintly visible
+      const r = Math.max(36 * S.SC, tr.size * 0.72), pulse = 1 + 0.04 * Math.sin(now * 0.006);
+      push(); blendMode(ADD); colorMode(HSB, 360, 100, 100, 1);
+      const hue = (now * 0.05 + tr.x * 0.1) % 360;
+      noFill(); stroke(hue, 60, 100, 0.35); strokeWeight(10); circle(tr.x, tr.y, r * 2 * pulse);
+      stroke(hue, 50, 100, 0.9); strokeWeight(1.5); circle(tr.x, tr.y, r * 2 * pulse);
+      fill(hue, 60, 100, 0.07); noStroke(); circle(tr.x, tr.y, r * 2 * pulse);
+      colorMode(RGB, 255, 255, 255, 255); pop();
+    }
+  }
+}
+function drawGusts(dt) {
+  push(); blendMode(ADD);
+  for (let i = S.gusts.length - 1; i >= 0; i--) {
+    const g = S.gusts[i]; g.age += dt; if (g.age >= g.life) { S.gusts.splice(i, 1); continue; }
+    const k = g.age / g.life, len = Math.min(S.W * 0.35, Math.hypot(g.vx, g.vy) * 0.25) * (0.4 + 0.6 * k);
+    const ux = g.vx / (Math.hypot(g.vx, g.vy) || 1), uy = g.vy / (Math.hypot(g.vx, g.vy) || 1);
+    const c = drawingContext, x0 = g.x - ux * len * 0.3, y0 = g.y - uy * len * 0.3, x1 = g.x + ux * len, y1 = g.y + uy * len;
+    const grd = c.createLinearGradient(x0, y0, x1, y1); grd.addColorStop(0, `rgba(190,235,255,${0.45 * (1 - k)})`); grd.addColorStop(1, 'rgba(190,235,255,0)');
+    c.strokeStyle = grd; c.lineWidth = 2; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+  }
+  pop();
+}
+
 // ============================================================ UI
 let toastTimer = 0;
 function toast(msg, ms = 2200) { const el = $('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), ms); }
@@ -643,6 +777,8 @@ function updateHud() {
   $('micBar').style.width = clamp(S.mic.level * 125, 0, 100) + '%';
   $('k10Dot').className = 'dot' + (S.k10.connected ? ' on' : '');
   $('k10Txt').textContent = S.k10.connected ? (S.k10.humi != null ? '湿度 ' + S.k10.humi.toFixed(1) + '%' : '已连接') : '未连接';
+  $('gestDot').className = 'dot' + (G.ready ? ' on' : '');
+  if (G.ready) $('gestTxt').textContent = G.hands.length ? G.hands.length + ' 只手' : '开';
   $('bubTxt').textContent = S.bubbles.length;
 }
 function toggleFS() { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.(); }
@@ -653,6 +789,7 @@ async function start(withMic = true) {
   try { A.init(); } catch (e) { console.error('audio init failed', e); toast('音频初始化失败：' + e.message); }
   if (window.__bm.ready) starterBubbles();
   toast('吹一口气 · 或点按 / 空格', 3200);
+  initGestures();                                    // camera + hand tracking (async; never blocks the scene)
   if (withMic) await initMic();                      // last: a pending permission prompt must not hold up the scene
 }
 function starterBubbles() { for (let i = 0; i < 3; i++) setTimeout(() => blow(0.6), 200 + i * 220); }
@@ -671,9 +808,11 @@ window.setup = setup; window.draw = draw; window.windowResized = windowResized; 
 window.__bm = {
   ready: false,
   start: () => start(false),
+  retryGestures: () => { G.err = null; return initGestures(); },
   blow,
   setMicThreshold: v => { S.mic.th = v; },
-  state: () => ({ started: S.started, bubbles: S.bubbles.length, audio: A.ctx ? A.ctx.state : 'none', chord: S.chordName, mic: Object.assign({}, S.mic), k10: Object.assign({}, S.k10, { port: S.k10.port ? 'open' : null }), notes: S.noteCount, ripples: S.ripples.length }),
+  state: () => ({ started: S.started, bubbles: S.bubbles.length, audio: A.ctx ? A.ctx.state : 'none', chord: S.chordName, mic: Object.assign({}, S.mic), k10: Object.assign({}, S.k10, { port: S.k10.port ? 'open' : null }), notes: S.noteCount, ripples: S.ripples.length,
+    gest: { loading: G.loading, ready: G.ready, err: G.err, detMs: Math.round(G.detMs), detCount: G.detCount, hands: G.hands.length, obstacles: S.obstacles.length, video: G.video ? [G.video.videoWidth, G.video.videoHeight, G.video.readyState] : null } }),
   list: () => S.bubbles.map(b => ({ x: Math.round(b.x), y: Math.round(b.y), r: Math.round(b.r) })),
   flowStats: () => { let sx = 0, sy = 0, m = 0, n = 0; for (let x = 50; x < S.W; x += 120) for (let y = 50; y < S.H; y += 120) { const f = flowAt(x, y, 1.0); sx += f.fx; sy += f.fy; m += Math.hypot(f.fx, f.fy); n++; } return { n, meanFx: sx / n, meanFy: sy / n, meanMag: m / n }; },
   // render every instrument offline and measure RMS — proves each one actually produces sound
