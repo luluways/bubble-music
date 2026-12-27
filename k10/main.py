@@ -1,4 +1,4 @@
-# 虹彩呼吸 · K10 吹气传感器 — UNIHIKER K10, MicroPython v0.9.2
+# 呼吸花园 Breathing Garden · K10 吹气传感器 — UNIHIKER K10, MicroPython v0.9.2
 #
 # 作用：读板载 AHT20 湿度 → 检测"吹气"（湿度在 1.5 秒内比窗口最低值高出 ≥ 阈值）
 #       → USB 串口输出一行 JSON → 三颗 RGB 闪一下 → 屏幕局部刷新
@@ -38,7 +38,7 @@ def text_rect(y, h=30):                      # 用背景色盖住一行，再写
 
 def draw_static():
     screen.show_bg(color=BG)
-    screen.draw_text(text="虹彩呼吸", x=10, y=8, font_size=24, color=WHITE)
+    screen.draw_text(text="呼吸花园", x=10, y=8, font_size=24, color=WHITE)
     screen.draw_text(text="对着右上角", x=10, y=232, font_size=24, color=DIM)
     screen.draw_text(text="的传感器吹气", x=10, y=260, font_size=24, color=DIM)
     screen.draw_rect(x=BAR_X, y=BAR_Y, w=BAR_W, h=BAR_H, bcolor=DIM)

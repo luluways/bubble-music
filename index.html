@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#070a16">
-<title>虹彩呼吸 · Iridescent Breath</title>
+<title>呼吸花园 · Breathing Garden</title>
 <script>p5.disableFriendlyErrors = true;</script>
 <script src="https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js"></script>
 <style>
@@ -62,8 +62,8 @@
 <body>
 <div id="start">
   <div class="ring"></div>
-  <h1 class="serif">虹彩呼吸</h1>
-  <div class="sub">IRIDESCENT BREATH · 吹气生成的泡泡乐团</div>
+  <h1 class="serif">呼吸花园</h1>
+  <div class="sub">BREATHING GARDEN · 吹气生成的泡泡乐团</div>
   <div class="how">
     <b>吹一口气</b>（对着 K10 传感器 / 麦克风，或点按 / 空格）→ 升起泡泡<br>
     <b>挥手</b> = 一阵气流推着泡泡走，<b>手掌停住</b> = 一道隐形的墙让泡泡弹开<br>
@@ -79,7 +79,7 @@
   <span class="chip"><span class="dot" id="k10Dot"></span>K10 <span id="k10Txt">未连接</span> <button id="k10Btn">连接</button></span>
   <span class="chip">和弦 <span id="chordTxt">—</span></span>
   <span class="chip">泡泡 <span id="bubTxt">0</span></span>
-  <span class="chip">吹气：点按 / 空格 · build 4</span>
+  <span class="chip">吹气：点按 / 空格 · build 5</span>
 </div>
 <div id="fs" class="chip"><button id="fsBtn">全屏 F</button></div>
 <div id="panel"></div>
@@ -458,7 +458,7 @@ function setup() {
   window.addEventListener('pointerup', () => S.mouseHeld = false);
   window.__bm.ready = true;
   if (S.started) starterBubbles();                   // "开始" was clicked before p5 finished loading
-  setTimeout(() => { document.title = '虹彩呼吸 · Iridescent Breath'; }, 0);
+  setTimeout(() => { document.title = '呼吸花园 · Breathing Garden'; }, 0);
 }
 function windowResized() { resizeCanvas(windowWidth, windowHeight); S.W = width; S.H = height; resizeScale(); makeBg(); }
 
@@ -652,7 +652,7 @@ function handleK10Line(line) {
 
 // ============================================================ gestures: MediaPipe HandLandmarker + camera
 // 挥手（手掌速度 > 阈值）= 气流，对附近泡泡施加同向冲量；手掌停留 > 0.35 s = 隐形圆形阻挡物（S.obstacles）
-const G = { loading: false, ready: false, landmarker: null, video: null, stream: null, hands: [], lastVideoTime: -1, lastAt: 0, cam: null, detMs: 0, err: null, parity: 0, detCount: 0 };
+const G = { loading: false, ready: false, landmarker: null, video: null, stream: null, hands: [], lastVideoTime: -1, lastAt: 0, cam: null, detMs: 0, err: null, errShort: null, parity: 0, detCount: 0, devices: [], camIdx: 0, camLabel: '' };
 const HAND_CONN = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
 const MP_VER = '0.10.21', MP_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@' + MP_VER;
 const MODEL_URLS = [                                   // tried in order: jsDelivr mirror of this repo → same origin → Google
@@ -672,23 +672,67 @@ async function initGestures() {
   if (G.loading || G.ready || G.err) return; G.loading = true; $('gestTxt').textContent = '加载中';
   try {
     if (!('mediaDevices' in navigator)) throw new Error('无摄像头接口');
-    toast('手势模型加载中…（首次约 10–20 秒）', 4000);
-    const mp = await import(MP_CDN + '/vision_bundle.mjs');
-    const vision = await mp.FilesetResolver.forVisionTasks(MP_CDN + '/wasm');
-    const modelAssetPath = await pickModelUrl();
-    const opts = d => ({ baseOptions: { modelAssetPath, delegate: d }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
-    try { G.landmarker = await mp.HandLandmarker.createFromOptions(vision, opts('GPU')); }
-    catch (e) { console.warn('GPU delegate failed, falling back to CPU', e); G.landmarker = await mp.HandLandmarker.createFromOptions(vision, opts('CPU')); }
-    G.video = document.createElement('video'); G.video.autoplay = true; G.video.muted = true; G.video.playsInline = true;
-    G.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-    G.video.srcObject = G.stream; await G.video.play();
-    G.ready = true; $('gestTxt').textContent = '手势开'; toast('手势已开启：挥手推泡泡，手掌停住当墙', 3500);
+    if (!G.landmarker) {                                               // a retry after a camera failure reuses the loaded model
+      toast('手势模型加载中…（首次约 10–20 秒）', 4000);
+      const mp = await import(MP_CDN + '/vision_bundle.mjs');
+      const vision = await mp.FilesetResolver.forVisionTasks(MP_CDN + '/wasm');
+      const modelAssetPath = await pickModelUrl();
+      const opts = d => ({ baseOptions: { modelAssetPath, delegate: d }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
+      try { G.landmarker = await mp.HandLandmarker.createFromOptions(vision, opts('GPU')); }
+      catch (e) { console.warn('GPU delegate failed, falling back to CPU', e); G.landmarker = await mp.HandLandmarker.createFromOptions(vision, opts('CPU')); }
+    }
+    // catch errors below
   } catch (e) {
-    G.err = String(e && e.message || e); G.errShort = { NotAllowedError: '摄像头权限被拒绝', PermissionDeniedError: '摄像头权限被拒绝', NotFoundError: '没有找到摄像头', NotReadableError: '摄像头被其他程序占用', OverconstrainedError: '摄像头不支持请求的分辨率' }[e.name] || ('加载失败：' + (e.name || '未知'));
+    G.err = String(e && e.message || e); G.errShort = { NotAllowedError: '摄像头权限被拒绝（或被其他程序占用）', PermissionDeniedError: '摄像头权限被拒绝（或被其他程序占用）', NotFoundError: '没有找到摄像头', NotReadableError: '摄像头被其他程序占用', OverconstrainedError: '摄像头不支持请求的分辨率' }[e.name] || ('加载失败：' + (e.name || '未知'));
     console.error('gesture init failed', e);
     $('gestTxt').textContent = G.errShort; toast('手势识别不可用 — ' + G.errShort + '。可以用鼠标 / 空格 / K10 继续玩', 5000);
+    G.loading = false; return;
+  }
+  // camera part (kept separate so a camera failure never tears down the loaded model)
+  try {
+    await startCamera();
+  } catch (e) {
+    G.err = String(e && e.message || e); G.errShort = { NotAllowedError: '摄像头权限被拒绝（或被其他程序占用）', PermissionDeniedError: '摄像头权限被拒绝（或被其他程序占用）', NotFoundError: '没有找到摄像头', NotReadableError: '摄像头被其他程序占用', OverconstrainedError: '摄像头不支持请求的分辨率' }[e.name] || ('加载失败：' + (e.name || '未知'));
+    console.error('camera start failed', e);
+    $('gestTxt').textContent = G.errShort; toast('手势识别不可用 — ' + G.errShort + '。可以用鼠标 / 空格 / K10 继续玩', 5000);
+    G.loading = false; return;
   }
   G.loading = false;
+}
+function shortLabel(l) { return (l || '摄像头').replace(/\s*\([0-9A-Za-z]{4}:[0-9A-Za-f]{4}\)\s*$/, '').trim() || '摄像头'; }
+function cameraScore(d) { const l = (d.label || '').toLowerCase(); let s = 0; if (/\bir\b|infrared|depth|hello/.test(l)) s -= 10; if (/fhd|rgb|colou?r|\bhd\b|webcam|camera/.test(l)) s += 2; if (/virtual|obs|manycam|splitcam/.test(l)) s -= 5; return s; }
+function pickCamera(vids) { return vids.slice().sort((a, b) => cameraScore(b) - cameraScore(a))[0]; }
+function openCamera(deviceId) {
+  const video = deviceId ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } } : { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } };
+  return navigator.mediaDevices.getUserMedia({ video, audio: false });
+}
+function stopStream() { if (G.stream) { G.stream.getTracks().forEach(t => t.stop()); G.stream = null; } }
+async function startCamera() {
+  G.video = document.createElement('video'); G.video.autoplay = true; G.video.muted = true; G.video.playsInline = true;
+  G.stream = await openCamera(null);                                   // generic first: labels are hidden until permission is granted
+  try {                                                                // then prefer a colour camera — IR / depth devices (face unlock) give a black-and-white picture
+    let vids = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    if (vids.length > 1) {
+      const cur = G.stream.getVideoTracks()[0].getSettings().deviceId, best = pickCamera(vids);
+      if (best && best.deviceId !== cur) { stopStream(); G.stream = await openCamera(best.deviceId); }
+    }
+    vids = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    G.devices = vids.map(d => ({ id: d.deviceId, label: shortLabel(d.label) }));
+    const curId = G.stream.getVideoTracks()[0].getSettings().deviceId; G.camIdx = Math.max(0, G.devices.findIndex(d => d.id === curId));
+  } catch (e) { console.warn('camera pick failed, keeping the default', e); G.devices = []; G.camIdx = 0; }
+  G.camLabel = (G.devices[G.camIdx] && G.devices[G.camIdx].label) || shortLabel(G.stream.getVideoTracks()[0].label) || '摄像头';
+  G.video.srcObject = G.stream; await G.video.play();
+  G.ready = true; $('gestTxt').textContent = '手势开'; toast('手势已开启：' + G.camLabel + ' — 挥手推泡泡，手掌停住当墙', 3500);
+}
+async function switchCamera() {                                        // cycle through the video inputs from the status panel
+  if (!G.ready || G.devices.length < 2) return;
+  const prev = G.camIdx; G.camIdx = (G.camIdx + 1) % G.devices.length; const d = G.devices[G.camIdx];
+  stopStream();                                                        // one camera at a time on most laptops: release before opening the next
+  let ns;
+  try { ns = await openCamera(d.id); }
+  catch (e) { G.camIdx = prev; toast('切换失败：' + (e.message || e.name)); try { ns = await openCamera(G.devices[prev].id); } catch (e2) { return; } }
+  G.stream = ns; G.video.srcObject = ns; await G.video.play(); G.lastVideoTime = -1; G.hands.length = 0; G.camLabel = G.devices[G.camIdx].label;
+  toast('摄像头：' + G.camLabel);
 }
 function updateGestures(now) {
   if (!G.ready || !G.video || G.video.readyState < 2) return;
@@ -740,13 +784,13 @@ function gustForce(tr, dt) {
 }
 function drawCamera() {
   if (!G.ready || !G.cam || !G.video || G.video.readyState < 2) return;
-  const c = drawingContext; c.save(); c.globalAlpha = 0.88;
-  try { c.filter = 'saturate(0.6) brightness(0.92) contrast(1.06)'; } catch (e) { /* older browser: no filter */ }
+  const c = drawingContext; c.save(); c.globalAlpha = 0.9;
+  try { c.filter = 'saturate(0.85) brightness(0.95) contrast(1.04)'; } catch (e) { /* older browser: no filter */ }
   c.translate(S.W, 0); c.scale(-1, 1);
   c.drawImage(G.video, G.cam.ox, G.cam.oy, G.cam.dw, G.cam.dh);
   c.restore();
-  c.save();                                                                 // cool tint + darker floor so the HUD stays readable
-  c.fillStyle = 'rgba(8,16,40,0.22)'; c.fillRect(0, 0, S.W, S.H);
+  c.save();                                                                 // faint cool tint + darker floor so the HUD stays readable
+  c.fillStyle = 'rgba(8,16,40,0.14)'; c.fillRect(0, 0, S.W, S.H);
   const g = c.createLinearGradient(0, S.H * 0.6, 0, S.H); g.addColorStop(0, 'rgba(6,10,22,0)'); g.addColorStop(1, 'rgba(6,10,22,0.55)');
   c.fillStyle = g; c.fillRect(0, 0, S.W, S.H); c.restore();
 }
@@ -799,7 +843,7 @@ function updateHud() {
   // status panel (top right) — tells the performer exactly what is and isn't working
   const g = G, k = S.k10, m = S.mic;
   let gestLine;
-  if (g.ready) gestLine = `<span class="ok">开</span> · ${g.hands.length} 只手 · ${Math.round(g.detMs)} ms`;
+  if (g.ready) gestLine = `<span class="ok">开</span> · ${g.camLabel || ''} · ${g.hands.length} 只手 · ${Math.round(g.detMs)} ms` + (g.devices && g.devices.length > 1 ? '<button data-cam="switch">换摄像头</button>' : '');
   else if (g.loading) gestLine = '模型加载中…（首次 10–20 秒）';
   else if (g.err) gestLine = `<span class="bad">${g.errShort || '不可用'}</span><button data-retry="gest">改好设置后重试</button>`;
   else gestLine = '未开启<button data-retry="gest">开启</button>';
@@ -828,6 +872,7 @@ $('panel').addEventListener('click', e => {           // retry camera / mic afte
   const a = e.target && e.target.getAttribute && e.target.getAttribute('data-retry');
   if (a === 'gest') { G.err = null; G.errShort = null; initGestures(); }
   else if (a === 'mic') { initMic(); }
+  if (e.target && e.target.getAttribute && e.target.getAttribute('data-cam') === 'switch') switchCamera();
 });
 window.addEventListener('keydown', e => {
   if (e.code === 'Space') { e.preventDefault(); if (!S.started) return; if (!e.repeat) { blow(1.0, '空格'); S.spaceHeld = true; } }
